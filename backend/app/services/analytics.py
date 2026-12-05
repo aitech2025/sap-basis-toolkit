@@ -9,6 +9,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select, text
 
 from ..db import get_db, metric_points, sap_systems
+from .systems import system_scope
 
 METRICS = [
     {"key": "hana.active_statements", "label": "HANA active statements", "category": "HANA", "unit": "count", "description": "Current active SQL statements; optional HANA view", "format": "number"},
@@ -95,7 +96,7 @@ def catalogue() -> list[dict]:
     return METRICS
 
 
-def summary(hours: int = 24, landscape: str | None = None) -> dict:
+def summary(hours: int = 24, landscape: str | None = None, environment: str | None = None) -> dict:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     query = select(
         func.count().label("samples"),
@@ -106,17 +107,15 @@ def summary(hours: int = 24, landscape: str | None = None) -> dict:
         metric_points.c.ts >= since
     )
     systems_query = select(func.count()).select_from(sap_systems).where(sap_systems.c.enabled.is_(True))
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
-        systems_query = systems_query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
+    systems_query = systems_query.where(*system_scope(landscape, environment))
     with get_db() as connection:
         totals = connection.execute(query).one()
         total_systems = connection.execute(systems_query).scalar_one()
         metric_query = select(metric_points.c.metric).distinct().join(
             sap_systems, sap_systems.c.id == metric_points.c.system_id
         ).where(metric_points.c.ts >= since)
-        if landscape:
-            metric_query = metric_query.where(sap_systems.c.landscape == landscape)
+        metric_query = metric_query.where(*system_scope(landscape, environment))
         metric_keys = sorted(connection.execute(metric_query).scalars().all())
     return {
         "window_hours": hours,
@@ -131,7 +130,7 @@ def summary(hours: int = 24, landscape: str | None = None) -> dict:
 
 def series(metric: str, hours: int = 24, bucket_seconds: int = 300,
            aggregation: str = "avg", system_id: int | None = None,
-           landscape: str | None = None) -> dict:
+           landscape: str | None = None, environment: str | None = None) -> dict:
     if metric not in METRIC_MAP:
         raise ValueError(f"Unknown metric '{metric}'")
     if aggregation not in AGGREGATIONS:
@@ -149,8 +148,7 @@ def series(metric: str, hours: int = 24, bucket_seconds: int = 300,
     ).order_by(metric_points.c.ts)
     if system_id is not None:
         query = query.where(metric_points.c.system_id == system_id)
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
 
     with get_db() as connection:
         if connection.dialect.name == "postgresql":
@@ -177,8 +175,7 @@ def series(metric: str, hours: int = 24, bucket_seconds: int = 300,
                 )
                 if system_id is not None:
                     ranked = ranked.where(metric_points.c.system_id == system_id)
-                if landscape:
-                    ranked = ranked.where(sap_systems.c.landscape == landscape)
+                ranked = ranked.where(*system_scope(landscape, environment))
                 subquery = ranked.subquery()
                 query = select(subquery).where(subquery.c.rn == 1).order_by(
                     subquery.c.landscape, subquery.c.sid, subquery.c.bucket
@@ -198,8 +195,7 @@ def series(metric: str, hours: int = 24, bucket_seconds: int = 300,
                 )
                 if system_id is not None:
                     query = query.where(metric_points.c.system_id == system_id)
-                if landscape:
-                    query = query.where(sap_systems.c.landscape == landscape)
+                query = query.where(*system_scope(landscape, environment))
                 query = query.order_by(sap_systems.c.landscape, sap_systems.c.sid, bucket_expr).limit(100001)
             rows = connection.execute(query).all()
             truncated = len(rows) > 100000

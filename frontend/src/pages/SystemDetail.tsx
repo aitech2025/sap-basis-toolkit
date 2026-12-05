@@ -1,13 +1,13 @@
 import { useState } from "react";
 import { NavLink, Navigate, Route, Routes, useNavigate, useParams } from "react-router-dom";
 import { api } from "../api";
+import { EnvBadge, OutOfScopeNotice } from "../components/Environment";
 import { LayerBadges } from "../components/MonitoringLayers";
 import { SystemForm } from "../components/SystemForm";
 import type { MonitoringLayer } from "../types";
 import { RequireRole } from "../components/session";
 import { Pencil, Trash2 } from "lucide-react";
 import { ErrorBanner, Pill, useAsync } from "../components/ui";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
 import { cn } from "../lib/utils";
@@ -70,7 +70,7 @@ export default function SystemDetailPage() {
           <div className="min-w-0 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2">
               <h1 className="truncate">{system.name}</h1>
-              <Badge variant={system.environment === "PRD" ? "bad" : "secondary"} className="font-mono">{system.environment}</Badge>
+              <EnvBadge env={system.environment} full />
               {!system.enabled && <Pill value="disabled" />}
             </div>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-muted-foreground">
@@ -90,6 +90,7 @@ export default function SystemDetailPage() {
           </div>
         </RequireRole>
       </div>
+      <OutOfScopeNotice sid={system.sid} environment={system.environment} />
       <nav aria-label="System sections" className="-mx-4 mb-6 overflow-x-auto px-4 lg:-mx-8 lg:px-8">
         <div className="flex w-max gap-1 rounded-full bg-card p-1.5">
           {tabs.map(([path, label]) => (

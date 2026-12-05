@@ -1,8 +1,10 @@
 import { Check, Clock, Download, OctagonX, RefreshCw, TriangleAlert } from "lucide-react";
-import { Fragment, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { api } from "../api";
+import { EnvBadge } from "../components/Environment";
 import { RequireRole } from "../components/session";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Card, Empty, ErrorBanner, PageHeader, Tile, fmtDate, useAsync } from "../components/ui";
@@ -46,9 +48,12 @@ function Cell({ cell, label, tcode, format }: { cell?: DailyCheckCell; label: st
 
 export default function DailyChecks() {
   const [landscape, setLandscape] = useState("");
-  const [environment, setEnvironment] = useState("");
+  const { env: environment, setEnv: setEnvironment, options: environments } = useEnvironment();
   const [tick, setTick] = useState(0);
-  const landscapes = useAsync(() => api.landscapes(), []);
+  const landscapes = useAsync(() => api.landscapes(environment || undefined), [environment]);
+  useEffect(() => {  // a landscape without systems in the selected environment would leave an empty checklist
+    if (landscape && landscapes.data && !landscapes.data.some((l) => l.landscape === landscape)) setLandscape("");
+  }, [landscapes.data, landscape]);
   const { data, error, loading } = useAsync<Matrix>(() => api.dailyChecks({ landscape, environment }), [landscape, environment, tick]);
   const reviews = useAsync(() => api.dailyCheckReviews(), [tick]);
   const [open, setOpen] = useState(false);
@@ -65,7 +70,10 @@ export default function DailyChecks() {
     return out;
   }, [data]);
   const today = new Date().toISOString().slice(0, 10);
-  const reviewedToday = (reviews.data ?? []).find((r) => r.check_date === today && (r.landscape ?? "") === landscape);
+  // a sign-off covers one scope: the same landscape and the same environment
+  const reviewedToday = (reviews.data ?? []).find((r) => r.check_date === today && (r.landscape ?? "") === landscape
+    && (r.environment ?? "") === environment);
+  const scopeName = [landscape || "all landscapes", environment ? `${envLabel(environment)} systems` : "every environment"].join(", ");
 
   return (
     <>
@@ -75,9 +83,9 @@ export default function DailyChecks() {
             <option value="">All landscapes</option>
             {(landscapes.data ?? []).map((l) => <option key={l.landscape} value={l.landscape}>{l.landscape}</option>)}
           </select>
-          <select aria-label="Environment" className="filter-select !w-auto" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
+          <select aria-label="Environment (applies to every page)" className="filter-select !w-auto" value={environment} onChange={(e) => setEnvironment(e.target.value)}>
             <option value="">All environments</option>
-            {["PRD", "PRE", "QAS", "DEV", "SBX", "TRN"].map((e) => <option key={e} value={e}>{e}</option>)}
+            {environments.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
           </select>
           <Button variant="outline" onClick={() => setTick((t) => t + 1)}><RefreshCw className={cn(loading && "animate-spin")} />Refresh</Button>
           <Button variant="outline" onClick={() => api.downloadDailyChecks({ landscape, environment }).catch((e) => setMessage({ ok: false, text: e.message }))}><Download />CSV</Button>
@@ -120,7 +128,7 @@ export default function DailyChecks() {
                           {(() => { const I = STATUS[s.overall].icon; return <I className="h-3 w-3" aria-label={STATUS[s.overall].label} />; })()}
                         </span>
                         <Link to={`/systems/${s.id}/basis`} className="font-mono font-semibold">{s.sid}</Link>
-                        <span className="text-xs text-muted-foreground">{s.environment}</span>
+                        <EnvBadge env={s.environment} />
                       </div>
                     </td>
                     {areas.map((a) => (
@@ -142,6 +150,7 @@ export default function DailyChecks() {
               <li key={r.id} className="flex flex-wrap items-baseline gap-x-3 gap-y-1 py-2 text-sm">
                 <span className="font-medium">{r.check_date}</span>
                 <span className="text-muted-foreground">{r.landscape ?? "All landscapes"}</span>
+                {r.environment ? <EnvBadge env={r.environment} full /> : <span className="text-muted-foreground">All environments</span>}
                 <span>{r.reviewed_by}, {fmtDate(r.reviewed_at)}</span>
                 <span className="text-xs text-muted-foreground">{r.summary.critical} critical, {r.summary.warning} warning of {r.summary.systems}</span>
                 {r.comment && <span className="w-full text-muted-foreground">{r.comment}</span>}
@@ -156,7 +165,7 @@ export default function DailyChecks() {
           <DialogHeader>
             <DialogTitle>Sign off today's checks</DialogTitle>
             <DialogDescription>
-              Records that you reviewed {landscape || "all landscapes"} now, with the current results
+              Records that you reviewed {scopeName} now, with the current results
               ({data?.summary.critical ?? 0} critical, {data?.summary.warning ?? 0} warning).
             </DialogDescription>
           </DialogHeader>
@@ -167,7 +176,7 @@ export default function DailyChecks() {
             <Button variant="outline" onClick={() => setOpen(false)}>Cancel</Button>
             <Button onClick={async () => {
               try {
-                await api.reviewDailyChecks({ landscape: landscape || null, comment: comment || null });
+                await api.reviewDailyChecks({ landscape: landscape || null, environment: environment || null, comment: comment || null });
                 setMessage({ ok: true, text: "Checks signed off" });
                 setComment("");
                 setOpen(false);

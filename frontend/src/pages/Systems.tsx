@@ -1,12 +1,13 @@
 import { useMemo, useState } from "react";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { api } from "../api";
+import { EnvBadge } from "../components/Environment";
 import { LayerBadges } from "../components/MonitoringLayers";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { SystemForm } from "../components/SystemForm";
 import { RequireRole } from "../components/session";
 import { Plus, Radar, Search } from "lucide-react";
 import { Card, DataTable, ErrorBanner, PageHeader, Pill, useAsync } from "../components/ui";
-import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
 import type { SapSystem } from "../types";
@@ -16,14 +17,15 @@ export default function Systems() {
   const navigate = useNavigate();
   const { data, error, reload } = useAsync(() => api.systems(), []);
   const catalogue = useAsync(() => api.catalogue(), []);
-  const [filter, setFilter] = useState({ text: "", product: "", environment: "", landscape: "" });
+  const { env, setEnv } = useEnvironment();
+  const [filter, setFilter] = useState({ text: "", product: "", landscape: "" });
   const open = params.get("new") === "1";
 
-  const landscapes = useMemo(() => [...new Set((data ?? []).map((s) => s.landscape))].sort(), [data]);
+  const landscapes = useMemo(() => [...new Set((data ?? []).filter((s) => !env || s.environment === env).map((s) => s.landscape))].sort(), [data, env]);
   const rows = (data ?? []).filter((s) =>
     (!filter.text || `${s.sid} ${s.name} ${s.host ?? ""}`.toLowerCase().includes(filter.text.toLowerCase())) &&
     (!filter.product || s.product === filter.product) &&
-    (!filter.environment || s.environment === filter.environment) &&
+    (!env || s.environment === env) &&
     (!filter.landscape || s.landscape === filter.landscape));
 
   return (
@@ -47,7 +49,7 @@ export default function Systems() {
             <option value="">All products</option>
             {catalogue.data?.products.map((p) => <option key={p.key} value={p.key}>{p.label}</option>)}
           </select>
-          <select className="filter-select !w-auto" value={filter.environment} onChange={(e) => setFilter({ ...filter, environment: e.target.value })} aria-label="Environment">
+          <select className="filter-select !w-auto" value={env} onChange={(e) => setEnv(e.target.value)} aria-label="Environment (applies to every page)">
             <option value="">All environments</option>
             {catalogue.data?.environments.map((e) => <option key={e.key} value={e.key}>{e.label}</option>)}
           </select>
@@ -56,13 +58,13 @@ export default function Systems() {
           rows={rows}
           onRowClick={(s) => navigate(`/systems/${s.id}`)}
           rowKey={(s) => s.id}
-          empty={data?.length ? "No systems match the filters." : "No systems yet — add one to get started."}
+          empty={data?.length ? (env && !data.some((s) => s.environment === env) ? `No ${envLabel(env)} systems yet.` : "No systems match the filters.") : "No systems yet — add one to get started."}
           columns={[
             { key: "sid", label: "SID", render: (s) => <Link to={`/systems/${s.id}`} className="font-mono font-semibold">{s.sid}</Link> },
             { key: "name", label: "Name" },
             { key: "product", label: "Product", render: (s) => <>{s.product_label}{s.product_version ? <span className="muted"> · {s.product_version}</span> : null}</> },
             { key: "stack", label: "Stack / DB", render: (s) => `${s.stack} · ${s.database}` },
-            { key: "environment", label: "Env", render: (s) => <Badge variant={s.environment === "PRD" ? "bad" : "secondary"} className="font-mono">{s.environment}</Badge> },
+            { key: "environment", label: "Env", render: (s) => <EnvBadge env={s.environment} /> },
             { key: "landscape", label: "Landscape" },
             { key: "monitoring", label: "Monitoring", render: (s) => <LayerBadges layers={s.monitoring_layers} /> },
             { key: "license", label: "Licensing", render: (s) => s.effective_license_model === "FUE" ? "FUE" : "Named user" },

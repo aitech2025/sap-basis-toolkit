@@ -4,6 +4,7 @@ import { AppShell } from "./components/AppShell";
 import { Skeleton } from "./components/ui/skeleton";
 import { hasCredentials } from "./api";
 import { RequireRole, SessionProvider } from "./components/session";
+import { EnvironmentProvider } from "./lib/environment";
 import Login from "./pages/Login";
 
 const Account = lazy(() => import("./pages/Account"));
@@ -64,5 +65,5 @@ export default function App() {
     return () => window.removeEventListener("auth-required", onAuth);
   }, []);
   if (!signedIn) return <Login onSignedIn={() => setSignedIn(true)} />;
-  return <SessionProvider onSignedOut={() => setSignedIn(false)}><Shell /></SessionProvider>;
+  return <SessionProvider onSignedOut={() => setSignedIn(false)}><EnvironmentProvider><Shell /></EnvironmentProvider></SessionProvider>;
 }

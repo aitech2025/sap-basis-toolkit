@@ -12,6 +12,7 @@ from ..db import (
     alert_events, certificate_checks, get_db, notification_events, sap_systems, targets,
 )
 from ..auth import authorize
+from .scope import environment_scope
 from ..services import cert_import, growth, incidents, monitors, ops, profiles, routes, systems, transports, users
 from ..services.routes import RouteError, RouteNotFound
 from ..services.cert_import import CertificateImportError
@@ -117,13 +118,13 @@ def catalogue():
 
 @router.get("/systems")
 def list_systems(enabled: bool | None = None, landscape: str | None = None,
-                 environment: str | None = None, product: str | None = None):
+                 environment: str | None = Depends(environment_scope), product: str | None = None):
     return systems.list_systems(enabled, landscape, environment, product)
 
 
 @router.get("/landscapes")
-def list_landscapes():
-    return systems.landscapes()
+def list_landscapes(environment: str | None = Depends(environment_scope)):
+    return systems.landscapes(environment)
 
 
 @router.post("/systems", status_code=201)
@@ -160,14 +161,14 @@ def list_runs(system_id: int, module: str | None = None, limit: int = Query(50, 
 
 
 # ------------------------------------------------------------------ certificates
-def _endpoint_status(system_id: int | None = None) -> list[dict]:
+def _endpoint_status(system_id: int | None = None, environment: str | None = None) -> list[dict]:
     latest_ids = select(
         certificate_checks.c.target_id, func.max(certificate_checks.c.id).label("check_id")
     ).group_by(certificate_checks.c.target_id).subquery()
     query = (
         select(
             targets.c.id.label("target_id"), targets.c.name, targets.c.hostname, targets.c.port,
-            targets.c.system_id, sap_systems.c.sid, sap_systems.c.landscape,
+            targets.c.system_id, sap_systems.c.sid, sap_systems.c.landscape, sap_systems.c.environment,
             certificate_checks.c.status, certificate_checks.c.days_remaining, certificate_checks.c.not_after,
             certificate_checks.c.checked_at, certificate_checks.c.subject, certificate_checks.c.issuer,
             certificate_checks.c.error,
@@ -180,6 +181,8 @@ def _endpoint_status(system_id: int | None = None) -> list[dict]:
     )
     if system_id is not None:
         query = query.where(targets.c.system_id == system_id)
+    if environment:  # endpoints not assigned to a system belong to no environment
+        query = query.where(sap_systems.c.environment == environment)
     with get_db() as connection:
         rows = connection.execute(query).mappings().all()
     result = []
@@ -192,9 +195,9 @@ def _endpoint_status(system_id: int | None = None) -> list[dict]:
     return result
 
 
-def certificate_summary(system_id: int | None = None) -> dict:
-    endpoints = _endpoint_status(system_id)
-    imported = cert_import.list_imported(system_id)
+def certificate_summary(system_id: int | None = None, environment: str | None = None) -> dict:
+    endpoints = _endpoint_status(system_id, environment)
+    imported = cert_import.list_imported(system_id, environment)
     counts: dict[str, int] = {}
     for item in endpoints + imported:
         counts[item["status"]] = counts.get(item["status"], 0) + 1
@@ -204,9 +207,9 @@ def certificate_summary(system_id: int | None = None) -> dict:
 
 
 @router.get("/certificates/summary")
-def all_certificates():
+def all_certificates(environment: str | None = Depends(environment_scope)):
     """Landscape-wide endpoint and STRUST certificate status, soonest expiry first."""
-    return certificate_summary()
+    return certificate_summary(environment=environment)
 
 
 @router.get("/systems/{system_id}/certificates")
@@ -489,9 +492,9 @@ def system_health(registry: list[dict]) -> dict[int, dict]:
 
 
 @router.get("/overview")
-def overview(landscape: str | None = None):
+def overview(landscape: str | None = None, environment: str | None = Depends(environment_scope)):
     """Health of every enabled system across all modules."""
-    registry = systems.list_systems(enabled=True, landscape=landscape)
+    registry = systems.list_systems(enabled=True, landscape=landscape, environment=environment)
     health = system_health(registry)
     result = [
         {**{k: system[k] for k in ("id", "sid", "name", "product", "product_label", "stack", "database",
@@ -599,7 +602,7 @@ def system_overview(system_id: int):
                  "report": ops.job_report(system_id, 7) if system["capabilities"]["jobs"]["supported"] else None},
         "locks": {**health["locks"],
                   "report": ops.lock_report(system_id, 1) if system["capabilities"]["locks"]["supported"] else None},
-        "recent_alerts": alert_history(system_id=system_id, limit=5),
+        "recent_alerts": alert_history(system_id=system_id, limit=5, environment=None),  # called directly: no FastAPI defaults
         "recent_runs": systems.list_runs(system_id, limit=5),
     }
 
@@ -611,7 +614,8 @@ def system_routes(system_id: int):
 
 
 @router.get("/alerts")
-def alert_history(system_id: int | None = None, limit: int = Query(100, ge=1, le=500)):
+def alert_history(system_id: int | None = None, limit: int = Query(100, ge=1, le=500),
+                  environment: str | None = Depends(environment_scope)):
     """Delivered and failed alerts from all modules, newest first."""
     with get_db() as connection:
         query = (
@@ -623,6 +627,8 @@ def alert_history(system_id: int | None = None, limit: int = Query(100, ge=1, le
         )
         if system_id is not None:
             query = query.where(alert_events.c.system_id == system_id)
+        if environment:
+            query = query.where(sap_systems.c.environment == environment)
         module_rows = [dict(r) for r in connection.execute(query).mappings().all()]
         cert_query = (
             select(notification_events.c.id, targets.c.system_id, notification_events.c.channel,
@@ -634,6 +640,8 @@ def alert_history(system_id: int | None = None, limit: int = Query(100, ge=1, le
         )
         if system_id is not None:
             cert_query = cert_query.where(targets.c.system_id == system_id)
+        if environment:
+            cert_query = cert_query.where(sap_systems.c.environment == environment)
         cert_rows = connection.execute(cert_query).mappings().all()
     events = [{**r, "id": f"m{r['id']}"} for r in module_rows]
     for r in cert_rows:

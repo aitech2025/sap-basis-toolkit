@@ -96,15 +96,17 @@ def _system_labels(system_id: int) -> dict:
     return {"sid": row[0], "landscape": row[1]} if row else {}
 
 
-def list_imported(system_id: int | None = None) -> list[dict]:
+def list_imported(system_id: int | None = None, environment: str | None = None) -> list[dict]:
     query = (
-        select(imported_certificates, sap_systems.c.sid, sap_systems.c.landscape)
+        select(imported_certificates, sap_systems.c.sid, sap_systems.c.landscape, sap_systems.c.environment)
         .join(sap_systems, sap_systems.c.id == imported_certificates.c.system_id)
         .where(sap_systems.c.enabled.is_(True))
         .order_by(imported_certificates.c.not_after)
     )
     if system_id is not None:
         query = query.where(imported_certificates.c.system_id == system_id)
+    if environment:
+        query = query.where(sap_systems.c.environment == environment)
     with get_db() as connection:
         rows = connection.execute(query).mappings().all()
     return [_with_status(row) for row in rows]

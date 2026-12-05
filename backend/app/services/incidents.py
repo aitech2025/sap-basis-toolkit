@@ -187,12 +187,21 @@ def active_maintenance(system: dict | None, at: datetime | None = None) -> dict 
     return None
 
 
-def list_maintenance(include_past: bool = False) -> list[dict]:
+def list_maintenance(include_past: bool = False, environment: str | None = None) -> list[dict]:
+    """Maintenance windows; with an environment, those that can cover its systems: global windows, windows of a
+    landscape that has systems in the environment, and windows of the environment's systems."""
     query = select(maintenance_windows).order_by(maintenance_windows.c.starts_at.desc())
     if not include_past:
         query = query.where(maintenance_windows.c.ends_at > _now())
     with get_db() as connection:
         rows = connection.execute(query).mappings().all()
+        if environment:
+            members = connection.execute(select(sap_systems.c.id, sap_systems.c.landscape)
+                                         .where(sap_systems.c.environment == environment)).all()
+            ids, lands = {str(m.id) for m in members}, {m.landscape for m in members}
+            rows = [r for r in rows if r["scope_type"] == "global"
+                    or (r["scope_type"] == "landscape" and r["scope_value"] in lands)
+                    or (r["scope_type"] == "system" and r["scope_value"] in ids)]
     now = _now()
     result = []
     for r in rows:
@@ -386,8 +395,8 @@ def _view(row) -> dict:
 
 
 def list_incidents(status: str | None = "active", system_id: int | None = None, severity: str | None = None,
-                   limit: int = 200) -> list[dict]:
-    query = (select(incidents, sap_systems.c.sid, sap_systems.c.landscape)
+                   limit: int = 200, environment: str | None = None) -> list[dict]:
+    query = (select(incidents, sap_systems.c.sid, sap_systems.c.landscape, sap_systems.c.environment)
              .join(sap_systems, sap_systems.c.id == incidents.c.system_id, isouter=True)
              .order_by(incidents.c.last_seen_at.desc(), incidents.c.id.desc()).limit(limit))
     if status == "active":
@@ -398,6 +407,8 @@ def list_incidents(status: str | None = "active", system_id: int | None = None, 
         query = query.where(incidents.c.system_id == system_id)
     if severity:
         query = query.where(incidents.c.severity == severity)
+    if environment:
+        query = query.where(sap_systems.c.environment == environment)
     with get_db() as connection:
         rows = connection.execute(query).mappings().all()
     items = [_view(r) for r in rows]
@@ -408,7 +419,7 @@ def list_incidents(status: str | None = "active", system_id: int | None = None, 
 def get_incident(incident_id: int) -> dict:
     with get_db() as connection:
         row = connection.execute(
-            select(incidents, sap_systems.c.sid, sap_systems.c.landscape)
+            select(incidents, sap_systems.c.sid, sap_systems.c.landscape, sap_systems.c.environment)
             .join(sap_systems, sap_systems.c.id == incidents.c.system_id, isouter=True)
             .where(incidents.c.id == incident_id)).mappings().first()
         if row is None:
@@ -477,11 +488,13 @@ def counts_by_system() -> dict[int | None, dict]:
     return out
 
 
-def counts(system_id: int | None = None) -> dict:
+def counts(system_id: int | None = None, environment: str | None = None) -> dict:
     query = (select(incidents.c.status, incidents.c.severity, func.count().label("n"))
              .where(incidents.c.status != "resolved").group_by(incidents.c.status, incidents.c.severity))
     if system_id is not None:
         query = query.where(incidents.c.system_id == system_id)
+    if environment:
+        query = query.where(incidents.c.system_id.in_(select(sap_systems.c.id).where(sap_systems.c.environment == environment)))
     c = _empty_counts()
     with get_db() as connection:
         for status, severity, n in connection.execute(query):

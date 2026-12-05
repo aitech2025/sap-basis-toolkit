@@ -177,22 +177,26 @@ def to_csv(data: dict) -> str:
     return out.getvalue()
 
 
-def review(actor: str, landscape: str | None, comment: str | None, today: str | None = None) -> dict:
-    data = matrix(landscape)
+def review(actor: str, landscape: str | None, comment: str | None, today: str | None = None,
+           environment: str | None = None) -> dict:
+    """Sign off the checks of one scope (whole fleet, a landscape and/or an environment): stores the matrix as reviewed."""
+    data = matrix(landscape, environment)
     now = datetime.now(timezone.utc)
     check_date = today or now.date().isoformat()
     with get_db() as connection:
         row = connection.execute(daily_check_reviews.insert().values(
-            check_date=check_date, landscape=landscape, reviewed_by=actor[:80], reviewed_at=now,
+            check_date=check_date, landscape=landscape, environment=environment, reviewed_by=actor[:80], reviewed_at=now,
             comment=(comment or "").strip()[:2000] or None, summary=json.dumps(data["summary"]),
             results=json.dumps(data, default=str)).returning(daily_check_reviews.c.id)).scalar_one()
-    return {"id": row, "check_date": check_date, "reviewed_by": actor, "reviewed_at": now.isoformat(), "summary": data["summary"]}
+    return {"id": row, "check_date": check_date, "landscape": landscape, "environment": environment, "reviewed_by": actor,
+            "reviewed_at": now.isoformat(), "summary": data["summary"]}
 
 
 def reviews(days: int = 30) -> list[dict]:
     since = (datetime.now(timezone.utc) - timedelta(days=days)).date().isoformat()
     with get_db() as connection:
         rows = connection.execute(select(daily_check_reviews.c.id, daily_check_reviews.c.check_date, daily_check_reviews.c.landscape,
+                                         daily_check_reviews.c.environment,
                                          daily_check_reviews.c.reviewed_by, daily_check_reviews.c.reviewed_at,
                                          daily_check_reviews.c.comment, daily_check_reviews.c.summary)
                                   .where(daily_check_reviews.c.check_date >= since)

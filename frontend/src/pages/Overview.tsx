@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { ChevronRight, Cpu, Plus, RefreshCw, Server, ShieldCheck, Siren } from "lucide-react";
 import { api } from "../api";
@@ -7,15 +7,11 @@ import { RequireRole, useSession } from "../components/session";
 import { Card, Empty, ErrorBanner, PageHeader, Pill, StatusDot, Tile, statusTone, useAsync } from "../components/ui";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
+import { ENV_LABEL, ENV_ORDER, envLabel, useEnvironment } from "../lib/environment";
 import { cn } from "../lib/utils";
 import type { Incident, OverviewSystem } from "../types";
 import type { AnalyticsSeries } from "../types/analytics";
 
-/** Transport order: systems are laid out the way changes travel through the landscape. */
-const ENV_ORDER = ["SBX", "DEV", "TRN", "QAS", "PRE", "PRD", "OTHER"];
-const ENV_LABEL: Record<string, string> = {
-  SBX: "Sandbox", DEV: "Development", TRN: "Training", QAS: "Quality", PRE: "Pre-production", PRD: "Production", OTHER: "Other",
-};
 const TRENDS = [
   { key: "hana.memory_used_pct", label: "HANA memory", unit: "%" },
   { key: "wp.dia_busy_pct", label: "Dialog load", unit: "%" },
@@ -86,7 +82,7 @@ function SystemCell({ s }: { s: OverviewSystem }) {
 }
 
 function LandscapeLane({ name, systems }: { name: string; systems: OverviewSystem[] }) {
-  const stages = ENV_ORDER.filter((env) => systems.some((s) => s.environment === env));
+  const stages = ENV_ORDER.filter((env) => systems.some((s) => s.environment === env)) as string[];
   const worst = systems.some((s) => s.health === "critical") ? "bad" : systems.some((s) => s.health === "warning") ? "warn" : "good";
   return (
     <section className="rounded-3xl bg-card p-5 lg:p-6" aria-labelledby={`lane-${name}`}>
@@ -117,14 +113,19 @@ function LandscapeLane({ name, systems }: { name: string; systems: OverviewSyste
 
 export default function OverviewPage() {
   const { me } = useSession();
+  const { env } = useEnvironment();
+  const environment = env || undefined;
   const [landscape, setLandscape] = useState("");
   const [trend, setTrend] = useState<(typeof TRENDS)[number]["key"]>("hana.memory_used_pct");
-  const landscapes = useAsync(() => api.landscapes(), []);
-  const { data, error, loading, reload } = useAsync(() => api.overview(landscape || undefined), [landscape]);
-  const recent = useAsync(() => api.incidents("?status=all"), [landscape]);
-  const down = useAsync(() => api.analyticsSeries("availability.instances_down", { hours: 24, bucketSeconds: 3600, aggregation: "max", landscape: landscape || undefined }), [landscape]);
-  const dia = useAsync(() => api.analyticsSeries("wp.dia_busy_pct", { hours: 24, bucketSeconds: 3600, aggregation: "avg", landscape: landscape || undefined }), [landscape]);
-  const trendData = useAsync(() => api.analyticsSeries(trend, { hours: 24, bucketSeconds: 1800, aggregation: "avg", landscape: landscape || undefined }), [trend, landscape]);
+  const landscapes = useAsync(() => api.landscapes(environment), [env]);
+  useEffect(() => {  // a landscape without systems in the selected environment would show an empty page
+    if (landscape && landscapes.data && !landscapes.data.some((l) => l.landscape === landscape)) setLandscape("");
+  }, [landscapes.data, landscape]);
+  const { data, error, loading, reload } = useAsync(() => api.overview(landscape || undefined, environment), [landscape, env]);
+  const recent = useAsync(() => api.incidents(`?status=all${env ? `&environment=${env}` : ""}`), [landscape, env]);
+  const down = useAsync(() => api.analyticsSeries("availability.instances_down", { hours: 24, bucketSeconds: 3600, aggregation: "max", landscape: landscape || undefined, environment }), [landscape, env]);
+  const dia = useAsync(() => api.analyticsSeries("wp.dia_busy_pct", { hours: 24, bucketSeconds: 3600, aggregation: "avg", landscape: landscape || undefined, environment }), [landscape, env]);
+  const trendData = useAsync(() => api.analyticsSeries(trend, { hours: 24, bucketSeconds: 1800, aggregation: "avg", landscape: landscape || undefined, environment }), [trend, landscape, env]);
 
   const systems = useMemo(() => data?.systems ?? [], [data]);
   const ids = useMemo(() => new Set(systems.map((s) => s.id)), [systems]);
@@ -142,7 +143,11 @@ export default function OverviewPage() {
 
   const open = systems.reduce((n, s) => n + (s.incidents?.total ?? 0), 0);
   const critical = systems.reduce((n, s) => n + (s.incidents?.critical ?? 0), 0);
-  const production = systems.filter((s) => s.environment === "PRD");
+  // The "watch" cards follow the selected environment; with every environment shown they watch production.
+  const focusEnv = env || "PRD";
+  const focus = ENV_LABEL[focusEnv] ?? focusEnv;
+  const scopeWord = env ? `${envLabel(env)} ` : "";
+  const production = systems.filter((s) => s.environment === focusEnv);
   const prodHealthy = production.filter((s) => s.health === "healthy").length;
   const inst = systems.reduce((a, s) => ({ up: a.up + (s.availability?.running ?? 0), all: a.all + (s.availability?.instances ?? 0) }), { up: 0, all: 0 });
   const counts = { healthy: 0, warning: 0, critical: 0, unknown: 0 } as Record<string, number>;
@@ -158,7 +163,7 @@ export default function OverviewPage() {
     <>
       <PageHeader
         title={`Welcome back${name ? `, ${name[0].toUpperCase()}${name.slice(1)}` : ""}!`}
-        description={data ? (open ? `${open} open incident${open === 1 ? "" : "s"} across ${systems.length} systems${critical ? `, ${critical} critical` : ""}.` : `All ${systems.length} systems are quiet. No open incidents.`) : "Loading your SAP estate…"}
+        description={data ? (open ? `${open} open incident${open === 1 ? "" : "s"} across ${systems.length} ${scopeWord}systems${critical ? `, ${critical} critical` : ""}.` : `All ${systems.length} ${scopeWord}systems are quiet. No open incidents.`) : "Loading your SAP estate…"}
         actions={<>
           <select aria-label="Landscape" className="filter-select !h-11 !w-48 !rounded-full" value={landscape} onChange={(e) => setLandscape(e.target.value)}>
             <option value="">All landscapes</option>
@@ -179,9 +184,9 @@ export default function OverviewPage() {
                   delta={lastWeek || thisWeek ? { text: `${Math.abs(thisWeek - lastWeek)} ${thisWeek >= lastWeek ? "more" : "fewer"} than last week`, direction: thisWeek >= lastWeek ? "up" : "down", good: thisWeek <= lastWeek } : undefined}
                   hint={`${critical ? `${critical} critical, ` : ""}${thisWeek} opened in 7 days`}
                   chart={<MiniBars values={days7.map((d) => d.critical + d.warning)} labels={days7.map((d) => d.short)} />} />
-            <Tile label="Production health" icon={ShieldCheck} value={production.length ? `${prodHealthy}/${production.length}` : "–"}
+            <Tile label={`${focus} health`} icon={ShieldCheck} value={production.length ? `${prodHealthy}/${production.length}` : "–"}
                   tone={production.length ? (prodHealthy === production.length ? "good" : "bad") : undefined}
-                  hint={production.length ? `${production.length - prodHealthy} need review` : "No production systems"}
+                  hint={production.length ? `${production.length - prodHealthy} need review` : `No ${focus.toLowerCase()} systems`}
                   chart={<MiniBars values={production.slice(0, 6).map((s) => s.availability?.running ?? 0)} labels={production.slice(0, 6).map((s) => s.sid)} highlightLast={false} />} />
             <Tile label="Instances running" icon={Server} value={inst.all ? `${inst.up}/${inst.all}` : "–"}
                   tone={inst.all ? (inst.up === inst.all ? "good" : "warn") : undefined}
@@ -207,11 +212,11 @@ export default function OverviewPage() {
               </dl>
             </Card>
 
-            <Card title="Production watch" className="mb-0 xl:col-span-5"
+            <Card title={`${focus} watch`} className="mb-0 xl:col-span-5"
                   actions={<Link to="/incidents" className="inline-flex items-center gap-1 text-sm font-semibold text-muted-foreground hover:text-foreground hover:no-underline">View incidents<ChevronRight className="h-4 w-4" /></Link>}>
               <div className="grid gap-3 sm:grid-cols-[1.15fr_1fr]">
                 <div className="relative overflow-hidden rounded-3xl bg-gradient-to-br from-[hsl(252_90%_72%)] via-primary to-[hsl(258_70%_50%)] p-5 text-white shadow-[0_18px_40px_-18px_hsl(var(--primary))]">
-                  <div className="flex items-center justify-between text-sm font-semibold"><span>Production</span><span>{production.length} systems</span></div>
+                  <div className="flex items-center justify-between text-sm font-semibold"><span>{focus}</span><span>{production.length} systems</span></div>
                   <div className="mt-4 space-y-2">
                     {production.length ? production.slice(0, 4).map((s) => (
                       <Link key={s.id} to={`/systems/${s.id}`} className="flex items-center justify-between gap-2 rounded-2xl bg-white/15 px-3 py-2 text-white backdrop-blur hover:bg-white/25 hover:no-underline">
@@ -222,7 +227,7 @@ export default function OverviewPage() {
                           {s.health === "unknown" ? "no data" : s.health}
                         </span>
                       </Link>
-                    )) : <p className="text-sm opacity-90">No production systems registered.</p>}
+                    )) : <p className="text-sm opacity-90">No {focus.toLowerCase()} systems registered.</p>}
                   </div>
                   <svg className="pointer-events-none absolute -bottom-10 -right-10 h-36 w-36 opacity-20" viewBox="0 0 100 100" aria-hidden="true">
                     <circle cx="50" cy="50" r="40" fill="none" stroke="white" strokeWidth="14" />
@@ -246,7 +251,7 @@ export default function OverviewPage() {
               <div className="mt-3 flex items-center gap-3 rounded-full bg-surface px-3 py-2">
                 <RingProgress value={production.length ? prodHealthy / production.length : 0} />
                 <span className="text-sm font-bold">{production.length ? Math.round((prodHealthy / production.length) * 100) : 0}% healthy</span>
-                <span className="ml-auto truncate text-xs text-muted-foreground">{production.map((s) => s.sid).join(", ") || "No production systems"}</span>
+                <span className="ml-auto truncate text-xs text-muted-foreground">{production.map((s) => s.sid).join(", ") || `No ${focus.toLowerCase()} systems`}</span>
               </div>
             </Card>
 
@@ -277,7 +282,8 @@ export default function OverviewPage() {
             <span className="text-xs text-muted-foreground">Systems in transport order</span>
           </div>
           {!systems.length && !loading ? (
-            <Empty>No SAP systems yet. <Link to="/discover">Discover a system</Link> from its host to start monitoring.</Empty>
+            env ? <Empty>No {envLabel(env)} systems{landscape ? ` in ${landscape}` : ""}. Choose another environment in the top bar, or <Link to="/discover">discover a system</Link>.</Empty>
+              : <Empty>No SAP systems yet. <Link to="/discover">Discover a system</Link> from its host to start monitoring.</Empty>
           ) : (
             <div className="space-y-4">{groups.map(([n, list]) => <LandscapeLane key={n} name={n} systems={list} />)}</div>
           )}

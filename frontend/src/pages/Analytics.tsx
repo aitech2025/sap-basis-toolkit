@@ -7,6 +7,7 @@ import { Card, Empty, ErrorBanner, PageHeader, Tile } from "../components/ui";
 import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Skeleton } from "../components/ui/skeleton";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { cn } from "../lib/utils";
 import type { SapSystem } from "../types";
 import type { AnalyticsMetric, AnalyticsSeries, AnalyticsSummary } from "../types/analytics";
@@ -41,6 +42,8 @@ export default function Analytics() {
   const [aggregation, setAggregation] = useState<"avg" | "min" | "max" | "last">("avg");
   const [landscape, setLandscape] = useState("");
   const [systemId, setSystemId] = useState("");
+  const { env } = useEnvironment();
+  const environment = env || undefined;
   const [summary, setSummary] = useState<AnalyticsSummary | null>(null);
   const [result, setResult] = useState<AnalyticsSeries | null>(null);
   const [correlations, setCorrelations] = useState<IncidentCorrelationResponse | null>(null);
@@ -64,11 +67,12 @@ export default function Analytics() {
     setLoading(true);
     setError(null);
     Promise.all([
-      api.analyticsSummary(hours, landscape || undefined),
-      api.intelligenceCorrelations(hours, landscape || undefined),
+      api.analyticsSummary(hours, landscape || undefined, environment),
+      api.intelligenceCorrelations(hours, landscape || undefined, environment),
       metricKey ? api.analyticsSeries(metricKey, {
         hours, bucketSeconds, aggregation,
         landscape: landscape || undefined,
+        environment,
         systemId: systemId ? Number(systemId) : undefined,
       }) : Promise.resolve(null),
     ]).then(([overview, incidents, series]) => {
@@ -79,9 +83,15 @@ export default function Analytics() {
     }).catch((e) => active && setError(e instanceof Error ? e.message : "Unable to load historical telemetry"))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
-  }, [metricKey, hours, bucketSeconds, aggregation, landscape, systemId, refreshKey]);
+  }, [metricKey, hours, bucketSeconds, aggregation, landscape, systemId, refreshKey, env]);
 
-  const visibleSystems = useMemo(() => systems.filter((s) => !landscape || s.landscape === landscape), [systems, landscape]);
+  const scoped = useMemo(() => systems.filter((s) => !env || s.environment === env), [systems, env]);
+  const visibleSystems = useMemo(() => scoped.filter((s) => !landscape || s.landscape === landscape), [scoped, landscape]);
+  useEffect(() => {  // switching environment drops a landscape or system that is not part of it
+    if (!systems.length) return;
+    if (landscape && !scoped.some((s) => s.landscape === landscape)) setLandscape("");
+    if (systemId && !scoped.some((s) => String(s.id) === systemId)) setSystemId("");
+  }, [scoped, systems.length, landscape, systemId]);
   const groupedMetrics = useMemo(() => {
     const groups = new Map<string, AnalyticsMetric[]>();
     metrics.forEach((m) => groups.set(m.category, [...(groups.get(m.category) ?? []), m]));
@@ -95,11 +105,11 @@ export default function Analytics() {
   const bucketLabel = BUCKETS.find((b) => b.seconds === bucketSeconds)?.label;
   return (
     <>
-      <PageHeader title="Analytics" description="Explore how SAP and HANA metrics developed over time, per system."
+      <PageHeader title="Analytics" description={`Explore how SAP and HANA metrics developed over time, per ${env ? `${envLabel(env)} ` : ""}system.`}
         actions={<>
           <select aria-label="Landscape" className="filter-select !w-auto" value={landscape} onChange={(e) => { setLandscape(e.target.value); setSystemId(""); }}>
             <option value="">All landscapes</option>
-            {[...new Set(systems.map((s) => s.landscape))].sort().map((name) => <option key={name} value={name}>{name}</option>)}
+            {[...new Set(scoped.map((s) => s.landscape))].sort().map((name) => <option key={name} value={name}>{name}</option>)}
           </select>
           <select aria-label="Time range" className="filter-select !w-auto" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
             {RANGES.map((r) => <option key={r.hours} value={r.hours}>{r.label}</option>)}
