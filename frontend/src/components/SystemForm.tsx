@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../api";
 import type { Catalogue, MonitoringLayer, SapSystem, SystemInput } from "../types";
+import { useEnvironment } from "../lib/environment";
 import { ALL_LAYERS, LayerPicker, layerNames } from "./MonitoringLayers";
 import { useSession } from "./session";
 import { ErrorBanner } from "./ui";
@@ -23,6 +24,7 @@ export function SystemForm({ open, initial, catalogue, landscapes, onClose, onSa
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   const { can } = useSession();
+  const { env, refresh: refreshEnvironments } = useEnvironment();
   const [form, setForm] = useState<Partial<SystemInput>>(EMPTY);
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -31,7 +33,7 @@ export function SystemForm({ open, initial, catalogue, landscapes, onClose, onSa
     const dialog = ref.current;
     if (!dialog) return;
     if (open) {
-      setForm(initial ? { ...initial } : EMPTY);
+      setForm(initial ? { ...initial } : { ...EMPTY, environment: env || EMPTY.environment });  // new systems start in the selected environment
       setError(null);
       if (!dialog.open) dialog.showModal();
     } else if (dialog.open) dialog.close();
@@ -66,6 +68,7 @@ export function SystemForm({ open, initial, catalogue, landscapes, onClose, onSa
     if (!can("admin")) delete body.control_enabled;  // admin-only setting
     try {
       const saved = initial ? await api.updateSystem(initial.id, body) : await api.createSystem(body);
+      refreshEnvironments();  // the switcher counts systems per environment
       onSaved(saved);
     } catch (err) {
       setError((err as Error).message);

@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useEnvironment } from "../lib/environment";
 import type { Topology, TransportRoute } from "../types";
+import { EnvBadge } from "./Environment";
 import { Pill } from "./ui";
 
 interface Edge {
@@ -24,6 +26,7 @@ function edgeState(route: TransportRoute): "fail" | "review" | "ok" | "none" {
  * an SVG overlay draws the transport routes between the measured card positions.
  */
 export function LandscapeDiagram({ topology }: { topology: Topology }) {
+  const { env } = useEnvironment();  // routes cross environments, so other tiers stay visible but dimmed
   const navigate = useNavigate();
   const container = useRef<HTMLDivElement>(null);
   const nodes = useRef(new Map<number, HTMLElement>());
@@ -98,7 +101,7 @@ export function LandscapeDiagram({ topology }: { topology: Topology }) {
     <div className="diagram-scroll">
       <div className="diagram" ref={container} style={{ gridTemplateColumns: cols, minWidth: topology.tiers.length * 220 }}
            role="figure" aria-label={`Transport landscape ${topology.landscape}`}>
-        {topology.tiers.map((t) => <div key={t.key} className="diagram-tier"><span className="tag">{t.key}</span> {t.label}</div>)}
+        {topology.tiers.map((t) => <div key={t.key} className="diagram-tier" style={env && env !== t.key ? { opacity: 0.45 } : undefined}><EnvBadge env={t.key} /> {t.label}</div>)}
         {topology.lanes.map((lane) => (
           <div key={lane.key} style={{ display: "contents" }}>
             <div className="lane-head">
@@ -114,6 +117,7 @@ export function LandscapeDiagram({ topology }: { topology: Topology }) {
                     key={s.id}
                     type="button"
                     className={`node ${focus === s.id ? "focus" : ""} ${s.enabled ? "" : "disabled"}`}
+                    style={env && s.environment !== env && focus !== s.id ? { opacity: 0.4 } : undefined}
                     ref={(el) => { if (el) nodes.current.set(s.id, el); else nodes.current.delete(s.id); }}
                     onMouseEnter={() => setFocus(s.id)}
                     onMouseLeave={() => setFocus(null)}

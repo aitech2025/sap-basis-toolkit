@@ -36,6 +36,36 @@ On first start, create the admin in the UI. First-run setup asks for the server 
 
 Passwords are hashed with scrypt and must be at least 12 characters. Five failed sign-ins lock that user/IP for 15 minutes. Changing a password, role or active flag ends that user's sessions. The API key remains an admin service account for scripts and break-glass access. Every change is written to the audit log.
 
+### Working in one environment
+
+Every system has an environment: Development (DEV), Quality / Test (QAS), Pre-production (PRE), Production (PRD), Sandbox
+(SBX), Training (TRN) or Other. The **environment switcher** at the top of every page chooses which environment you
+monitor: one environment, or *All environments*. The choice is kept in your browser, so it survives a reload.
+
+- While one environment is selected, a strip in its colour runs across the top of the page (Production is red), and the
+  switcher shows the environment's name.
+- **Scoped to the selected environment:** *Overview* (its "health" and "watch" cards follow the environment, for example
+  *Development watch*), *Incidents* and the incident counter in the menu and the top bar, *Daily checks*, *SAP systems*,
+  *Analytics*, *Intelligence*, *Certificates*, *Notifications* and *Maintenance*. The counts, charts and health figures are
+  computed by the server for that environment only, not just filtered in the browser.
+- **Landscapes** list only landscapes with systems in the environment. Transport routes run across environments
+  (DEV → QAS → PRD), so a landscape's other tiers stay visible but dimmed.
+- **Maintenance** shows the windows that can cover the environment's systems: their own windows, windows of their
+  landscape and global windows. A landscape or global window still covers every environment, and the form says so.
+- **Daily-check sign-off** records the environment it covers, so a Production sign-off is separate from a Development one.
+- A **system page** always shows its system. If the system is outside the selected environment, a notice offers to switch.
+- **New systems** start in the selected environment (*Add manually*). Discovery keeps suggesting the environment from the
+  SID suffix (…P, …Q, …D) and uses the selected environment only when the SID gives no hint.
+- Not scoped: alert rules, users, the audit log and account settings, which apply across environments.
+
+The switcher separates what you *see*. It does not restrict access: every user can choose any environment, and alerts from
+every environment go to the configured channels.
+
+API: the fleet endpoints accept `environment=PRD` (or DEV, QAS …; case-insensitive), for example
+`GET /api/v1/overview?environment=PRD`, `/incidents`, `/incidents/counts`, `/landscapes`, `/systems`, `/maintenance`,
+`/alerts`, `/certificates/summary`, `/daily-checks`, `/analytics/*` and `/intelligence/*`. Omitting it means every
+environment. An unknown value is rejected with 422. `POST /daily-checks/reviews` takes `environment` in the body.
+
 ## 3. Discover a system from its host (recommended)
 
 *Discover system* (admins) needs only a hostname or IP and, ideally, the `<sid>adm` OS login:

@@ -41,6 +41,15 @@
     --idle: 240 6% 52%;
     --idle-soft: 240 12% 93%;
 
+    /* Environment colours (switcher, badges, the scope bar). Production is red everywhere. */
+    --env-prd: 356 74% 48%;
+    --env-pre: 20 88% 44%;
+    --env-qas: 36 92% 36%;
+    --env-dev: 212 80% 44%;
+    --env-trn: 188 78% 32%;
+    --env-sbx: 152 50% 32%;
+    --env-other: 240 6% 46%;
+
     --sidebar: 240 20% 99%;
     --sidebar-foreground: 240 12% 10%;
     --sidebar-muted: 240 5% 50%;
@@ -80,6 +89,14 @@
     --bad-soft: 356 45% 14%;
     --idle: 240 5% 62%;
     --idle-soft: 240 6% 15%;
+
+    --env-prd: 356 85% 66%;
+    --env-pre: 22 92% 62%;
+    --env-qas: 42 92% 58%;
+    --env-dev: 212 90% 68%;
+    --env-trn: 188 70% 56%;
+    --env-sbx: 150 50% 56%;
+    --env-other: 240 5% 64%;
 
     --sidebar: 240 10% 5.5%;
     --sidebar-foreground: 240 10% 94%;
@@ -239,17 +256,22 @@
 
   /* landscape route diagram */
   .diagram-scroll { @apply overflow-x-auto pb-2; }
-  .diagram { @apply relative flex min-w-max gap-10; }
+  /* grid: one column per tier (DEV, QAS, PRD ...); each lane is a full-width title row followed by one cell per tier */
+  .diagram { @apply relative grid min-w-max items-start gap-x-10 gap-y-3; }
   .diagram-edges { @apply pointer-events-none absolute inset-0 overflow-visible; }
   .diagram-edges path { fill: none; stroke: hsl(var(--primary) / 0.55); stroke-width: 1.6; }
-  .diagram-tier { @apply flex min-w-[190px] flex-col gap-3; }
-  .lane-head { @apply text-xs font-medium text-muted-foreground; }
-  .diagram-cell { @apply relative z-[1] block rounded-2xl border bg-surface p-3 text-foreground transition-colors hover:border-primary/50 hover:no-underline; }
+  .diagram-tier { @apply flex min-w-[190px] items-center gap-2 text-sm font-semibold; }
+  .lane-head { @apply col-span-full mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-t pt-4 text-xs font-medium text-muted-foreground; }
+  .lane-head strong { @apply text-sm text-foreground; }
+  .diagram-cell { @apply relative z-[1] flex flex-col gap-2.5; }
+  .node { @apply flex w-full flex-col rounded-2xl border bg-surface p-3 text-left text-foreground transition-colors hover:border-primary/50; }
+  .node.focus { @apply border-primary; }
+  .node.disabled { @apply opacity-60; }
   .node-top { @apply flex items-center justify-between gap-2; }
   .node-sid { @apply font-mono text-[15px] font-semibold; }
   .node-name { @apply mt-1 truncate text-sm; }
   .node-meta { @apply mt-0.5 text-xs text-muted-foreground; }
-  .lane-path { @apply mt-1 text-xs text-muted-foreground; }
+  .lane-path { @apply text-xs text-muted-foreground; }
 
   /* lifecycle procedures */
   ol.steps { @apply m-0 mt-2 grid list-none gap-2.5 p-0; }

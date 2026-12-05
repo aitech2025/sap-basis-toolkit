@@ -7,6 +7,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "../components/ui/dialog";
 import { Skeleton } from "../components/ui/skeleton";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { cn } from "../lib/utils";
 import type { AnomaliesResponse, AvailabilityResponse, CapacityForecastResponse, IncidentCorrelationResponse, RootCauseResponse } from "../types/intelligence";
 
@@ -53,23 +54,25 @@ export default function Intelligence() {
   const [error, setError] = useState<string | null>(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [showAll, setShowAll] = useState(false);
+  const { env } = useEnvironment();
+  const environment = env || undefined;
 
   useEffect(() => {
     let active = true;
     setLoading(true);
     setError(null);
     Promise.all([
-      api.intelligenceAvailability(hours),
-      api.intelligenceAnomalies(Math.min(hours, 24)),
-      api.intelligenceCapacity(30, 85),
-      api.intelligenceCorrelations(hours),
+      api.intelligenceAvailability(hours, undefined, environment),
+      api.intelligenceAnomalies(Math.min(hours, 24), undefined, environment),
+      api.intelligenceCapacity(30, 85, undefined, environment),
+      api.intelligenceCorrelations(hours, undefined, environment),
     ]).then(([a, n, c, i]) => {
       if (!active) return;
       setAvailability(a); setAnomalies(n); setCapacity(c); setCorrelations(i);
     }).catch((e) => active && setError(e instanceof Error ? e.message : "Unable to load operational intelligence"))
       .finally(() => active && setLoading(false));
     return () => { active = false; };
-  }, [hours, refreshKey]);
+  }, [hours, refreshKey, env]);
 
   const totalSamples = availability?.systems.reduce((n, s) => n + s.samples, 0) ?? 0;
   const anomaliesList = anomalies?.anomalies ?? [];
@@ -87,7 +90,7 @@ export default function Intelligence() {
   const windowLabel = WINDOWS.find((w) => w.value === hours)?.label;
   return (
     <>
-      <PageHeader title="Intelligence" description="Explainable signals computed from recorded telemetry: observed availability, anomalies, capacity outlook and incident context."
+      <PageHeader title="Intelligence" description={`Explainable signals computed from recorded telemetry${env ? ` of ${envLabel(env)} systems` : ""}: observed availability, anomalies, capacity outlook and incident context.`}
         actions={<>
           <select aria-label="Analysis window" className="filter-select !w-auto" value={hours} onChange={(e) => setHours(Number(e.target.value))}>
             {WINDOWS.map((w) => <option key={w.value} value={w.value}>Last {w.label}</option>)}

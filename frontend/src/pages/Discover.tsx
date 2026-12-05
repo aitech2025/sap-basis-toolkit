@@ -4,6 +4,7 @@ import { api } from "../api";
 import { Card, DataTable, ErrorBanner, Pill, Tile, useAsync } from "../components/ui";
 import { DatabaseCard, HostCard, LayerStack } from "../components/layers";
 import { ALL_LAYERS, LayerBadges, LayerPicker } from "../components/MonitoringLayers";
+import { useEnvironment } from "../lib/environment";
 import type { DiscoveredInstance, MonitoringLayer, RegisterResult, ScanResult } from "../types";
 
 export const ROLES = ["ASCS", "SCS", "ERS", "PAS", "AAS", "JAVA", "HANA", "WEBDISP", "SMDA", "GATEWAY", "OTHER"];
@@ -28,6 +29,7 @@ export default function Discover() {
   const [busy, setBusy] = useState<"scan" | "register" | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [form, setForm] = useState<Record<string, string>>({});
+  const { env, refresh: refreshEnvironments } = useEnvironment();
   const [roles, setRoles] = useState<Record<string, string>>({});
   const [target, setTarget] = useState<string>("new");
   const [hana, setHana] = useState({ enabled: false, host: "", port: "30015", username: "", password: "", database_name: "", abap_schema: "SAPHANADB" });
@@ -62,7 +64,8 @@ export default function Discover() {
       setLayers(found.existing_systems[0]?.monitoring_layers ?? ALL_LAYERS);  // re-discovery keeps the current selection
       setForm({
         name: `${found.sid} ${catalogue.data?.products.find((p) => p.key === found.product)?.label ?? found.product}`,
-        environment: found.suggested_environment, landscape: found.existing_systems[0]?.landscape ?? "default",
+        // the SID suffix (…P, …Q, …D) is the best evidence; without one, the environment selected in the top bar
+        environment: found.suggested_environment === "OTHER" && env ? env : found.suggested_environment, landscape: found.existing_systems[0]?.landscape ?? "default",
         product: found.product, database: found.database ?? "", interval_seconds: "", control_enabled: "",
       });
       setHana((h) => ({ ...h, enabled: false, host: found.database_layer?.host ?? found.db_host ?? "",
@@ -101,6 +104,7 @@ export default function Discover() {
           password: hana.password, database_name: hana.database_name || null, abap_schema: hana.abap_schema || null } : null,
       });
       setResult(res);
+      refreshEnvironments();
     } catch (err) {
       setError((err as Error).message);
     } finally {

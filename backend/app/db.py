@@ -309,6 +309,7 @@ daily_check_reviews = Table(
     Column("id", Integer, primary_key=True, autoincrement=True),
     Column("check_date", String(10), nullable=False),     # YYYY-MM-DD (reviewer's day)
     Column("landscape", String(80)),                       # null = whole fleet
+    Column("environment", String(10)),                     # null = every environment
     Column("reviewed_by", String(80), nullable=False),
     Column("reviewed_at", DateTime(timezone=True), nullable=False),
     Column("comment", Text),
@@ -534,6 +535,7 @@ ADDED_COLUMNS = {
     "sap_systems": [("timezone", "VARCHAR(64)"), ("control_enabled", "BOOLEAN"), ("monitoring_layers", "VARCHAR(40)")],
     "collectors": [("private_key_enc", "TEXT"), ("host_key", "VARCHAR(120)"), ("sap_client", "VARCHAR(3)")],
     "system_operations": [("steps", "TEXT"), ("checklist", "TEXT"), ("force", "BOOLEAN"), ("abort_requested", "BOOLEAN")],
+    "daily_check_reviews": [("environment", "VARCHAR(10)")],
 }
 
 _engine: Engine | None = None

@@ -8,7 +8,9 @@ import {
 import { api } from "@/api";
 import { cn } from "@/lib/utils";
 import { useTheme, type Theme } from "@/lib/theme";
+import { envLabel, useEnvironment } from "@/lib/environment";
 import type { IncidentCounts, Role, SapSystem } from "@/types";
+import { EnvBadge, EnvironmentBar, EnvironmentSwitcher } from "./Environment";
 import { useSession } from "./session";
 import { Avatar, AvatarFallback } from "./ui/avatar";
 import { Button } from "./ui/button";
@@ -68,15 +70,16 @@ function crumbs(pathname: string): { label: string; to?: string }[] {
   return [{ label: TITLES[pathname] ?? "Sentinel" }];
 }
 
-function useIncidentCounts() {
+/** Active incidents of the selected environment (all environments when none is selected). */
+function useIncidentCounts(environment: string) {
   const [counts, setCounts] = useState<IncidentCounts | null>(null);
   useEffect(() => {
     let alive = true;
-    const load = () => api.incidentCounts().then((c) => alive && setCounts(c)).catch(() => {});
+    const load = () => api.incidentCounts(undefined, environment || undefined).then((c) => alive && setCounts(c)).catch(() => {});
     load();
     const timer = window.setInterval(load, 60000);
     return () => { alive = false; window.clearInterval(timer); };
-  }, []);
+  }, [environment]);
   return counts;
 }
 
@@ -195,10 +198,12 @@ function ThemeSwitch({ collapsed }: { collapsed: boolean }) {
 function CommandMenu({ open, setOpen }: { open: boolean; setOpen: (o: boolean) => void }) {
   const navigate = useNavigate();
   const { can } = useSession();
-  const [systems, setSystems] = useState<SapSystem[]>([]);
+  const { env } = useEnvironment();
+  const [all, setAll] = useState<SapSystem[]>([]);
   useEffect(() => {
-    if (open && !systems.length) api.systems().then(setSystems).catch(() => {});
-  }, [open, systems.length]);
+    if (open) api.systems().then(setAll).catch(() => {});
+  }, [open]);
+  const systems = env ? all.filter((s) => s.environment === env) : all;
   const go = (to: string) => { setOpen(false); navigate(to); };
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
@@ -206,13 +211,13 @@ function CommandMenu({ open, setOpen }: { open: boolean; setOpen: (o: boolean) =
       <CommandList>
         <CommandEmpty>No match. Try a SID such as S4P.</CommandEmpty>
         {systems.length > 0 && (
-          <CommandGroup heading="SAP systems">
+          <CommandGroup heading={env ? `SAP systems · ${envLabel(env)}` : "SAP systems"}>
             {systems.map((s) => (
               <CommandItem key={s.id} value={`${s.sid} ${s.name} ${s.landscape} ${s.environment}`} onSelect={() => go(`/systems/${s.id}`)}>
                 <Server />
                 <span className="w-12 font-mono font-semibold">{s.sid}</span>
                 <span className="truncate">{s.name}</span>
-                <span className="ml-auto text-xs text-muted-foreground">{s.environment} · {s.landscape}</span>
+                <span className="ml-auto flex items-center gap-2 text-xs text-muted-foreground"><EnvBadge env={s.environment} />{s.landscape}</span>
               </CommandItem>
             ))}
           </CommandGroup>
@@ -235,7 +240,8 @@ const THEME_ICON: Record<Theme, typeof Sun> = { light: Sun, dark: Moon, system: 
 export function AppShell({ children }: { children: ReactNode }) {
   const { me, logout } = useSession();
   const location = useLocation();
-  const counts = useIncidentCounts();
+  const { env } = useEnvironment();
+  const counts = useIncidentCounts(env);
   const { theme, setTheme } = useTheme();
   const [collapsed, setCollapsed] = useState(() => {
     try { return localStorage.getItem("sentinel.nav") === "collapsed"; } catch { return false; }
@@ -294,6 +300,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="sticky top-0 z-30 flex h-20 items-center gap-3 bg-background/80 px-4 backdrop-blur supports-[backdrop-filter]:bg-background/70 lg:px-8">
+          <div className="absolute inset-x-0 top-0"><EnvironmentBar /></div>
           <Button variant="ghost" size="icon" className="lg:hidden" onClick={() => setMobileOpen(true)} aria-label="Open navigation">
             <Menu />
           </Button>
@@ -307,6 +314,7 @@ export function AppShell({ children }: { children: ReactNode }) {
             ))}
           </nav>
           <div className="ml-auto flex items-center gap-2.5">
+            <EnvironmentSwitcher />
             <Tooltip>
               <TooltipTrigger asChild>
                 <Button variant="dark" size="icon" asChild aria-label="Incidents">
@@ -319,7 +327,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   </Link>
                 </Button>
               </TooltipTrigger>
-              <TooltipContent>{counts?.total ? `${counts.total} open incidents${counts.critical ? `, ${counts.critical} critical` : ""}` : "No open incidents"}</TooltipContent>
+              <TooltipContent>{counts?.total ? `${counts.total} open incidents${counts.critical ? `, ${counts.critical} critical` : ""}` : "No open incidents"}{env ? ` in ${envLabel(env)}` : ""}</TooltipContent>
             </Tooltip>
             <Tooltip>
               <TooltipTrigger asChild>

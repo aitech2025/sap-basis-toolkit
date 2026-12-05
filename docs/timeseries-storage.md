@@ -24,6 +24,6 @@ TimescaleDB retains PostgreSQL's SQL and relational model while adding time part
 
 ## Deployment
 
-For the bundled Compose deployment, the `db` service uses `timescale/timescaledb:2.17.2-pg16`. Existing named PostgreSQL volumes are not automatically converted between PostgreSQL image distributions. For an existing deployment, take and verify a logical backup, stop the stack, migrate/restore into a fresh TimescaleDB volume, and only then run `alembic upgrade head`. Do not point the TimescaleDB image at an unverified existing PostgreSQL data directory.
+For the bundled Compose deployment, the `db` service uses `timescale/timescaledb:2.17.2-pg16` and preloads the `timescaledb` library at PostgreSQL startup. Existing named PostgreSQL volumes are not automatically converted between PostgreSQL image distributions. For an existing deployment, take and verify a logical backup, stop the stack, migrate/restore into a fresh TimescaleDB volume, and only then run `alembic upgrade head`. Do not point the TimescaleDB image at an unverified existing PostgreSQL data directory.
 
 For managed PostgreSQL, install and enable a TimescaleDB version compatible with PostgreSQL 16 before migration. If that is not possible, Sentinel falls back to ordinary PostgreSQL storage without losing application functionality.

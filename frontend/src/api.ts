@@ -110,6 +110,14 @@ async function download(path: string, filename: string): Promise<void> {
   URL.revokeObjectURL(url);
 }
 
+/** "?a=1&b=x" from the defined, non-empty values ("" when there are none). */
+export function query(values: Record<string, string | number | boolean | null | undefined>): string {
+  const params = new URLSearchParams();
+  Object.entries(values).forEach(([k, v]) => { if (v !== undefined && v !== null && v !== "") params.set(k, String(v)); });
+  const s = params.toString();
+  return s ? `?${s}` : "";
+}
+
 const json = (method: string, body: unknown): RequestInit => ({
   method,
   headers: { "Content-Type": "application/json" },
@@ -117,37 +125,43 @@ const json = (method: string, body: unknown): RequestInit => ({
 });
 
 export const api = {
-  intelligenceAvailability: (hours = 24, landscape?: string) => {
+  intelligenceAvailability: (hours = 24, landscape?: string, environment?: string) => {
     const params = new URLSearchParams({ hours: String(hours) });
     if (landscape) params.set("landscape", landscape);
+    if (environment) params.set("environment", environment);
     return request<AvailabilityResponse>(`/api/v1/intelligence/availability?${params.toString()}`);
   },
-  intelligenceAnomalies: (hours = 24, landscape?: string) => {
+  intelligenceAnomalies: (hours = 24, landscape?: string, environment?: string) => {
     const params = new URLSearchParams({ hours: String(hours) });
     if (landscape) params.set("landscape", landscape);
+    if (environment) params.set("environment", environment);
     return request<AnomaliesResponse>(`/api/v1/intelligence/anomalies?${params.toString()}`);
   },
-  intelligenceCapacity: (horizonDays = 30, thresholdPct = 85, landscape?: string) => {
+  intelligenceCapacity: (horizonDays = 30, thresholdPct = 85, landscape?: string, environment?: string) => {
     const params = new URLSearchParams({ horizon_days: String(horizonDays), threshold_pct: String(thresholdPct) });
     if (landscape) params.set("landscape", landscape);
+    if (environment) params.set("environment", environment);
     return request<CapacityForecastResponse>(`/api/v1/intelligence/capacity-forecasts?${params.toString()}`);
   },
   intelligenceRootCause: (incidentId: number) => request<RootCauseResponse>(`/api/v1/intelligence/root-cause/${incidentId}`),
-  intelligenceCorrelations: (hours = 24, landscape?: string) => {
+  intelligenceCorrelations: (hours = 24, landscape?: string, environment?: string) => {
     const params = new URLSearchParams({ hours: String(hours) });
     if (landscape) params.set("landscape", landscape);
+    if (environment) params.set("environment", environment);
     return request<IncidentCorrelationResponse>(`/api/v1/intelligence/incident-correlations?${params.toString()}`);
   },
   analyticsMetrics: () => request<AnalyticsMetric[]>("/api/v1/analytics/metrics"),
-  analyticsSummary: (hours = 24, landscape?: string) => {
+  analyticsSummary: (hours = 24, landscape?: string, environment?: string) => {
     const params = new URLSearchParams({ hours: String(hours) });
     if (landscape) params.set("landscape", landscape);
+    if (environment) params.set("environment", environment);
     return request<AnalyticsSummary>(`/api/v1/analytics/summary?${params.toString()}`);
   },
-  analyticsSeries: (metric: string, options: { hours?: number; bucketSeconds?: number; aggregation?: "avg" | "min" | "max" | "last"; systemId?: number; landscape?: string } = {}) => {
+  analyticsSeries: (metric: string, options: { hours?: number; bucketSeconds?: number; aggregation?: "avg" | "min" | "max" | "last"; systemId?: number; landscape?: string; environment?: string } = {}) => {
     const params = new URLSearchParams({ metric, hours: String(options.hours ?? 24), bucket_seconds: String(options.bucketSeconds ?? 300), aggregation: options.aggregation ?? "avg" });
     if (options.systemId) params.set("system_id", String(options.systemId));
     if (options.landscape) params.set("landscape", options.landscape);
+    if (options.environment) params.set("environment", options.environment);
     return request<AnalyticsSeries>(`/api/v1/analytics/series?${params.toString()}`);
   },
   authStatus: () => request<{ setup_required: boolean }>("/api/v1/auth/status"),
@@ -165,7 +179,8 @@ export const api = {
 
   incidents: (params = "") => request<Incident[]>(`/api/v1/incidents${params}`),
   incident: (id: number) => request<Incident>(`/api/v1/incidents/${id}`),
-  incidentCounts: (systemId?: number) => request<IncidentCounts>(`/api/v1/incidents/counts${systemId ? `?system_id=${systemId}` : ""}`),
+  incidentCounts: (systemId?: number, environment?: string) =>
+    request<IncidentCounts>(`/api/v1/incidents/counts${query({ system_id: systemId, environment })}`),
   incidentAction: (id: number, action: string, body: { message?: string; assignee?: string | null }) =>
     request<Incident>(`/api/v1/incidents/${id}/${action}`, json("POST", body)),
   rules: () => request<Rule[]>("/api/v1/rules"),
@@ -173,7 +188,8 @@ export const api = {
   createRule: (body: Record<string, unknown>) => request<Rule>("/api/v1/rules", json("POST", body)),
   updateRule: (id: number, body: Record<string, unknown>) => request<Rule>(`/api/v1/rules/${id}`, json("PATCH", body)),
   deleteRule: (id: number) => request<void>(`/api/v1/rules/${id}`, { method: "DELETE" }),
-  maintenance: (includePast = false) => request<MaintenanceWindow[]>(`/api/v1/maintenance${includePast ? "?include_past=true" : ""}`),
+  maintenance: (includePast = false, environment?: string) =>
+    request<MaintenanceWindow[]>(`/api/v1/maintenance${query({ include_past: includePast || undefined, environment })}`),
   createMaintenance: (body: Record<string, unknown>) => request<MaintenanceWindow>("/api/v1/maintenance", json("POST", body)),
   endMaintenance: (id: number) => request(`/api/v1/maintenance/${id}/end`, { method: "POST" }),
 
@@ -181,7 +197,7 @@ export const api = {
   dailyChecks: (q: { landscape?: string; environment?: string } = {}) =>
     request<DailyChecks>(`/api/v1/daily-checks?${new URLSearchParams(Object.entries(q).filter(([, v]) => v) as [string, string][])}`),
   dailyCheckReviews: () => request<DailyCheckReview[]>("/api/v1/daily-checks/reviews"),
-  reviewDailyChecks: (body: { landscape?: string | null; comment?: string | null }) =>
+  reviewDailyChecks: (body: { landscape?: string | null; environment?: string | null; comment?: string | null }) =>
     request<DailyCheckReview>("/api/v1/daily-checks/reviews", json("POST", body)),
   agentStatus: (systemId: number) => request<AgentStatus>(`/api/v1/systems/${systemId}/agent`),
   issueAgentToken: (systemId: number) => request<AgentToken>(`/api/v1/systems/${systemId}/agent/token`, { method: "POST" }),
@@ -226,9 +242,8 @@ export const api = {
     request<Operation>(`/api/v1/operations/${id}/steps/${key}/confirm`, json("POST", { done })),
   health: () => fetch("/health").then((r) => r.ok),
   catalogue: () => request<Catalogue>("/api/v1/meta/catalogue"),
-  overview: (landscape?: string) =>
-    request<Overview>(`/api/v1/overview${landscape ? `?landscape=${encodeURIComponent(landscape)}` : ""}`),
-  landscapes: () => request<{ landscape: string; systems: number }[]>("/api/v1/landscapes"),
+  overview: (landscape?: string, environment?: string) => request<Overview>(`/api/v1/overview${query({ landscape, environment })}`),
+  landscapes: (environment?: string) => request<{ landscape: string; systems: number }[]>(`/api/v1/landscapes${query({ environment })}`),
   systems: () => request<SapSystem[]>("/api/v1/systems"),
   system: (id: number) => request<SystemDetail>(`/api/v1/systems/${id}`),
   createSystem: (body: Partial<SystemInput>) => request<SapSystem>("/api/v1/systems", json("POST", body)),
@@ -237,8 +252,8 @@ export const api = {
   systemOverview: (id: number) => request<SystemOverviewData>(`/api/v1/systems/${id}/overview`),
   runs: (id: number) => request<Run[]>(`/api/v1/systems/${id}/runs`),
 
-  certificates: (id?: number) =>
-    request<CertificateSummary>(id ? `/api/v1/systems/${id}/certificates` : "/api/v1/certificates/summary"),
+  certificates: (id?: number, environment?: string) =>
+    request<CertificateSummary>(id ? `/api/v1/systems/${id}/certificates` : `/api/v1/certificates/summary${query({ environment })}`),
   addEndpoint: (body: { name: string; hostname: string; port: number; system_id: number }) =>
     request("/api/v1/targets", json("POST", body)),
   checkEndpoint: (targetId: number) => request(`/api/v1/targets/${targetId}/check`, { method: "POST" }),
@@ -294,5 +309,5 @@ export const api = {
     request<{ locks: number; long_running: number; captured_at: string }>(`/api/v1/systems/${id}/locks/snapshots`, { method: "POST", body: csv }),
   locksReport: (id: number, historyDays = 7) => request<LockReport>(`/api/v1/systems/${id}/locks/report?history_days=${historyDays}`),
 
-  alerts: (systemId?: number) => request<AlertEvent[]>(`/api/v1/alerts${systemId ? `?system_id=${systemId}` : ""}`),
+  alerts: (systemId?: number, environment?: string) => request<AlertEvent[]>(`/api/v1/alerts${query({ system_id: systemId, environment })}`),
 };

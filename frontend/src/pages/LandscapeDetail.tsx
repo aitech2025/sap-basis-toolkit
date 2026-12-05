@@ -2,11 +2,13 @@ import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
 import { LandscapeDiagram } from "../components/LandscapeDiagram";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { Card, DataTable, ErrorBanner, Pill, fmtDate, useAsync } from "../components/ui";
 import type { RouteProposal, TransportRoute } from "../types";
 
 export default function LandscapeDetail() {
   const landscape = decodeURIComponent(useParams().name ?? "");
+  const { env } = useEnvironment();
   const { data, error, reload } = useAsync(() => api.topology(landscape), [landscape]);
   const [message, setMessage] = useState<{ ok: boolean; text: string } | null>(null);
   const [proposals, setProposals] = useState<RouteProposal[] | null>(null);
@@ -33,7 +35,8 @@ export default function LandscapeDetail() {
       <div className="page-head">
         <div>
           <h1>{landscape} <span className="muted" style={{ fontWeight: 500 }}>landscape</span></h1>
-          <p><Link to="/landscapes">All landscapes</Link> · click a system to open it, hover to trace its routes.</p>
+          <p><Link to="/landscapes">All landscapes</Link> · click a system to open it, hover to trace its routes.
+            {env && <> Transport routes cross environments, so systems outside {envLabel(env)} are shown dimmed.</>}</p>
         </div>
         <div className="actions">
           <button className="btn" onClick={() => act(async () => {

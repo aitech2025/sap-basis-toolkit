@@ -111,6 +111,26 @@ def _validate(full: dict) -> None:
         raise SystemValidationError("; ".join(errors))
 
 
+def normalise_environment(value: str | None) -> str | None:
+    """Environment key of a fleet scope ("prd" -> "PRD"); None or "" means every environment."""
+    if value is None or not str(value).strip():
+        return None
+    env = str(value).strip().upper()
+    if env not in profiles.ENVIRONMENTS:
+        raise SystemValidationError(f"environment must be one of {', '.join(profiles.ENVIRONMENTS)}")
+    return env
+
+
+def system_scope(landscape: str | None = None, environment: str | None = None) -> list:
+    """Conditions on sap_systems that limit a fleet query to one landscape and/or one environment."""
+    conditions = []
+    if landscape:
+        conditions.append(sap_systems.c.landscape == landscape)
+    if environment:
+        conditions.append(sap_systems.c.environment == environment)
+    return conditions
+
+
 def list_systems(enabled: bool | None = None, landscape: str | None = None,
                  environment: str | None = None, product: str | None = None) -> list[dict]:
     query = select(sap_systems)
@@ -187,10 +207,11 @@ def delete_system(system_id: int) -> None:
         connection.execute(delete(sap_systems).where(sap_systems.c.id == system_id))
 
 
-def landscapes() -> list[dict]:
+def landscapes(environment: str | None = None) -> list[dict]:
+    """Landscapes with their number of systems; with an environment, only landscapes that have systems in it."""
     with get_db() as connection:
         rows = connection.execute(
-            select(sap_systems.c.landscape, func.count().label("systems"))
+            select(sap_systems.c.landscape, func.count().label("systems")).where(*system_scope(None, environment))
             .group_by(sap_systems.c.landscape).order_by(sap_systems.c.landscape)
         ).mappings().all()
     return [dict(r) for r in rows]

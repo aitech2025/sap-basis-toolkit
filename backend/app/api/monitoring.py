@@ -8,6 +8,7 @@ from ..auth import Principal, authorize, require
 from ..services import configuration, incidents, monitors, systems, topology
 from ..services.collectors import CollectorError, runner
 from ..services.tabular import InputFormatError
+from .scope import environment_scope
 from .toolkit import load_system, read_body
 
 router = APIRouter(prefix="/api/v1", dependencies=[Depends(authorize)])
@@ -275,13 +276,13 @@ class IncidentAction(BaseModel):
 @router.get("/incidents")
 def list_incidents(status: str | None = Query("active", pattern="^(active|open|acknowledged|resolved|all)$"),
                    system_id: int | None = None, severity: str | None = Query(None, pattern="^(warning|critical)$"),
-                   limit: int = Query(200, ge=1, le=2000)):
-    return incidents.list_incidents(None if status == "all" else status, system_id, severity, limit)
+                   limit: int = Query(200, ge=1, le=2000), environment: str | None = Depends(environment_scope)):
+    return incidents.list_incidents(None if status == "all" else status, system_id, severity, limit, environment)
 
 
 @router.get("/incidents/counts")
-def incident_counts(system_id: int | None = None):
-    return incidents.counts(system_id)
+def incident_counts(system_id: int | None = None, environment: str | None = Depends(environment_scope)):
+    return incidents.counts(system_id, environment)
 
 
 @router.get("/incidents/{incident_id}")
@@ -379,8 +380,8 @@ class MaintenanceIn(BaseModel):
 
 
 @router.get("/maintenance")
-def list_maintenance(include_past: bool = False):
-    return incidents.list_maintenance(include_past)
+def list_maintenance(include_past: bool = False, environment: str | None = Depends(environment_scope)):
+    return incidents.list_maintenance(include_past, environment)
 
 
 @router.post("/maintenance", status_code=201)

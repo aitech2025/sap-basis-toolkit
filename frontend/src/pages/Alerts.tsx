@@ -1,14 +1,16 @@
 import { Link } from "react-router-dom";
 import { api } from "../api";
 import { Card, DataTable, ErrorBanner, Pill, fmtDate, useAsync } from "../components/ui";
+import { envLabel, useEnvironment } from "../lib/environment";
 import type { AlertEvent } from "../types";
 
 export default function Alerts() {
-  const { data, error, reload } = useAsync(() => api.alerts(), []);
+  const { env } = useEnvironment();
+  const { data, error, reload } = useAsync(() => api.alerts(undefined, env || undefined), [env]);
   return (
     <>
       <div className="page-head">
-        <div><h1>Alerts</h1><p>Notifications sent to webhook, Slack, Teams, PagerDuty and email by all modules.</p></div>
+        <div><h1>Alerts</h1><p>Notifications sent to webhook, Slack, Teams, PagerDuty and email by all modules{env ? ` for ${envLabel(env)} systems` : ""}.</p></div>
         <button className="btn" onClick={reload}>Refresh</button>
       </div>
       <ErrorBanner error={error} />

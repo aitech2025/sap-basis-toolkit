@@ -4,6 +4,7 @@ An end-to-end SAP monitoring and Basis operations platform (SAP Basis Sentinel) 
 
 - **Three-layer discovery from one OS login:** enter an application server and its root or `<sid>adm` login. Sentinel reads the SAP profiles and the OS over read-only SSH, follows `SAPDBHOST` to the database server, and records the application, database and operating-system layers. It then keeps them refreshed and shows them in the system's *Infrastructure* tab.
 - **Choose what to monitor:** monitor all three layers (the default) or any combination of SAP application, database and operating system, per system. You can choose at discovery, when you add a system manually, or later. Collectors are set up and run only for the selected layers. See [docs/monitoring.md](docs/monitoring.md#choosing-the-monitoring-layers).
+- **Environment separation:** switch the whole console between Development, Quality/Test, Production and the other environments, or show all of them. Overview, incidents, daily checks, analytics and the other fleet pages are computed for the chosen environment, and a coloured bar shows which one you are in. See [docs/monitoring.md](docs/monitoring.md#working-in-one-environment).
 - **Auto-discovery:** enter a hostname or IP and the `<sid>adm` login. Sentinel finds the SAP Start Service, reads the SID, product, release and database, and maps every instance (ASCS/SCS, ERS, PAS, AAS, Java, Web Dispatcher). It then registers the system and starts monitoring.
 - **Start / stop / restart:** whole systems (in start-priority order) or single instances through sapstartsrv. Includes live progress, SID confirmation, a mandatory reason, an audit trail, an optional maintenance window, and production opt-in.
 - **Live monitoring:** availability, instances and work processes through the SAP Start Service (sapcontrol); HANA memory/CPU/disk, alerts, backups and system replication through read-only HANA SQL; and ABAP short dumps, system log, update errors, tRFC/qRFC and IDocs.
@@ -56,7 +57,7 @@ Users sign in with their own account. The server API key can be used instead for
 
 Alerts go to a generic webhook, **Slack**, **Microsoft Teams** (Workflows/Adaptive Card), **PagerDuty** (Events API v2) and/or email. A built-in dashboard is served at `/`.
 
-See [docs/product-evaluation.md](docs/product-evaluation.md) for the evaluation of the product ideas and the roadmap, and [samples/](samples/) for example SAP exports to try every module.
+See [docs/ROADMAP.md](docs/ROADMAP.md) for the current plan and progress, [docs/product-evaluation.md](docs/product-evaluation.md) for the evaluation of the original product ideas, and [samples/](samples/) for example SAP exports to try every module.
 
 
 ## Configuration & Security Analysis (new)
@@ -110,7 +111,7 @@ Requires Docker Engine and the Docker Compose plugin.
 5. Set `ALLOWED_TARGET_PORTS` to the required HTTPS listener ports only (default 443; SAP examples may include 44300 or 8443).
 6. Start with `docker compose up --build -d`.
 
-The stack runs PostgreSQL, a one-shot Alembic migration, the API and one dedicated scheduler worker. The API does not start a scheduler, so it can scale horizontally without duplicating sweeps. Keep exactly one scheduler replica unless distributed scheduler locking is added.
+The stack runs PostgreSQL, a one-shot Alembic migration, the API and one dedicated scheduler worker. The API does not start a scheduler, so it can scale horizontally without duplicating sweeps. Scheduler workers elect a leader through a PostgreSQL advisory lock, so a second replica waits as a standby and takes over within 30 seconds (see [docs/scaling.md](docs/scaling.md)).
 
 Open `http://localhost:8000`. On first start, create the administrator; first-run setup asks for the server API key. Then add users, register systems and add live collectors under each system's *Setup* tab. Scripts can keep using the API key (`X-API-Key`), which acts as an admin service account; people sign in with their own accounts so the audit log names them. Use a TLS-terminating reverse proxy and restrict API network exposure for non-local access.
 

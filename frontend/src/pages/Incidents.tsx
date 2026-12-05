@@ -3,6 +3,8 @@ import { Link, useNavigate } from "react-router-dom";
 import { api } from "../api";
 import { BellRing, Flame, RefreshCw, Search, Siren, TriangleAlert, UserCheck } from "lucide-react";
 import { StackedBars } from "../components/charts";
+import { EnvBadge } from "../components/Environment";
+import { envLabel, useEnvironment } from "../lib/environment";
 import { Card, DataTable, ErrorBanner, PageHeader, Pill, Tile, fmtDate, useAsync } from "../components/ui";
 import { Button } from "../components/ui/button";
 import { Input } from "../components/ui/input";
@@ -20,13 +22,14 @@ export const ago = (iso: string | null | undefined) => {
 
 export function IncidentTable({ rows, showSystem = true }: { rows: Incident[]; showSystem?: boolean }) {
   const navigate = useNavigate();
+  const { env } = useEnvironment();  // with one environment selected every row has it; otherwise show it per row
   return (
     <DataTable<Incident> rows={rows} rowKey={(i) => i.id} onRowClick={(i) => navigate(`/incidents/${i.id}`)}
       empty="No incidents match these filters."
       columns={[
         { key: "severity", label: "Severity", render: (i) => <Pill value={i.severity} /> },
         { key: "status", label: "Status", render: (i) => <><Pill value={i.status === "acknowledged" ? "acknowledged" : i.status === "resolved" ? "resolved" : "open"} />{i.in_maintenance && <span className="tag" title="Opened during a maintenance window">maint.</span>}</> },
-        ...(showSystem ? [{ key: "sid", label: "System", render: (i: Incident) => i.system_id ? <Link to={`/systems/${i.system_id}`} className="font-mono font-medium">{i.sid}</Link> : "–" }] : []),
+        ...(showSystem ? [{ key: "sid", label: "System", render: (i: Incident) => i.system_id ? <span className="inline-flex items-center gap-1.5 whitespace-nowrap"><Link to={`/systems/${i.system_id}`} className="font-mono font-medium">{i.sid}</Link>{!env && <EnvBadge env={i.environment} />}</span> : "–" }] : []),
         { key: "title", label: "Incident", render: (i) => <Link to={`/incidents/${i.id}`} className="font-medium text-foreground">{i.title}</Link> },
         { key: "source", label: "Source", render: (i) => i.source === "rule" ? (i.metric ?? "rule") : "module alert" },
         { key: "opened_at", label: "Opened", render: (i) => <span title={fmtDate(i.opened_at)}>{ago(i.opened_at)}</span> },
@@ -41,10 +44,12 @@ export default function Incidents() {
   const [status, setStatus] = useState("active");
   const [severity, setSeverity] = useState("");
   const [query, setQuery] = useState("");
+  const { env } = useEnvironment();
+  const scope = env ? `&environment=${env}` : "";
   const { data, error, reload, loading } = useAsync(
-    () => api.incidents(`?status=${status}${severity ? `&severity=${severity}` : ""}`), [status, severity]);
-  const counts = useAsync(() => api.incidentCounts(), [data]);
-  const history = useAsync(() => api.incidents("?status=all"), []);
+    () => api.incidents(`?status=${status}${severity ? `&severity=${severity}` : ""}${scope}`), [status, severity, env]);
+  const counts = useAsync(() => api.incidentCounts(undefined, env || undefined), [data, env]);
+  const history = useAsync(() => api.incidents(`?status=all${scope}`), [env]);
   const rows = (data ?? []).filter((incident) => {
     const needle = query.trim().toLowerCase();
     if (!needle) return true;
@@ -65,7 +70,7 @@ export default function Incidents() {
   });
   return (
     <>
-      <PageHeader title="Incidents" description="Service-impacting events across the SAP estate, critical first, then most recently seen."
+      <PageHeader title="Incidents" description={`Service-impacting events ${env ? `on ${envLabel(env)} systems` : "across the SAP estate"}, critical first, then most recently seen.`}
         actions={<Button variant="outline" onClick={reload} disabled={loading}><RefreshCw className={cn(loading && "animate-spin")} />Refresh</Button>} />
       <ErrorBanner error={error} />
       {c && (

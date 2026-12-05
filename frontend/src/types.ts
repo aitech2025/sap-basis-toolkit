@@ -114,6 +114,7 @@ export interface EndpointStatus {
   system_id: number | null;
   sid: string | null;
   landscape: string | null;
+  environment?: string | null;
   status: string;
   days_remaining: number | null;
   not_after: string | null;
@@ -127,6 +128,7 @@ export interface ImportedCertificate {
   system_id: number;
   sid: string;
   landscape: string;
+  environment?: string;
   pse_name: string;
   subject: string;
   issuer: string;
@@ -480,6 +482,7 @@ export interface Incident {
   system_id: number | null;
   sid: string | null;
   landscape: string | null;
+  environment?: string | null;
   fingerprint: string;
   source: "rule" | "module";
   metric: string | null;
@@ -787,6 +790,6 @@ export interface DailyChecks {
   summary: { systems: number } & Record<CheckStatus, number>;
 }
 export interface DailyCheckReview {
-  id: number; check_date: string; landscape: string | null; reviewed_by: string; reviewed_at: string;
+  id: number; check_date: string; landscape: string | null; environment: string | null; reviewed_by: string; reviewed_at: string;
   comment: string | null; summary: { systems: number } & Record<CheckStatus, number>;
 }

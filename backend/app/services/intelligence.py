@@ -10,6 +10,7 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import select, text
 
 from ..db import capacity_snapshots, get_db, incidents, maintenance_windows, metric_points, sap_systems
+from .systems import system_scope
 
 MAX_ROWS = 200_000
 FORECAST_METRICS = (
@@ -73,7 +74,8 @@ def _linear_forecast(points, horizon_days=30, threshold_pct=85.0):
 
 
 def capacity_forecasts(horizon_days: int = 30, threshold_pct: float = 85.0,
-                       system_id: int | None = None, landscape: str | None = None) -> dict:
+                       system_id: int | None = None, landscape: str | None = None,
+                       environment: str | None = None) -> dict:
     since = datetime.now(timezone.utc) - timedelta(days=90)
     query = select(
         capacity_snapshots.c.system_id, sap_systems.c.sid, sap_systems.c.name,
@@ -86,8 +88,7 @@ def capacity_forecasts(horizon_days: int = 30, threshold_pct: float = 85.0,
     ).order_by(capacity_snapshots.c.system_id, capacity_snapshots.c.captured_at)
     if system_id is not None:
         query = query.where(capacity_snapshots.c.system_id == system_id)
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
     with get_db() as connection:
         rows = connection.execute(query.limit(MAX_ROWS + 1)).all()
     grouped = {}
@@ -110,7 +111,7 @@ def capacity_forecasts(horizon_days: int = 30, threshold_pct: float = 85.0,
 
 
 def availability(hours: int = 24, system_id: int | None = None,
-                 landscape: str | None = None) -> dict:
+                 landscape: str | None = None, environment: str | None = None) -> dict:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     query = select(metric_points.c.system_id, sap_systems.c.sid, sap_systems.c.name,
         sap_systems.c.landscape, metric_points.c.value, metric_points.c.ts
@@ -119,16 +120,14 @@ def availability(hours: int = 24, system_id: int | None = None,
     ).order_by(metric_points.c.system_id, metric_points.c.ts)
     if system_id is not None:
         query = query.where(metric_points.c.system_id == system_id)
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
     with get_db() as connection:
         rows = connection.execute(query.limit(MAX_ROWS + 1)).all()
         enabled_query = select(sap_systems.c.id, sap_systems.c.sid, sap_systems.c.name,
             sap_systems.c.landscape).where(sap_systems.c.enabled.is_(True))
         if system_id is not None:
             enabled_query = enabled_query.where(sap_systems.c.id == system_id)
-        if landscape:
-            enabled_query = enabled_query.where(sap_systems.c.landscape == landscape)
+        enabled_query = enabled_query.where(*system_scope(landscape, environment))
         registered = connection.execute(enabled_query).all()
         maintenance = connection.execute(select(maintenance_windows.c.scope_type,
             maintenance_windows.c.scope_value, maintenance_windows.c.starts_at,
@@ -194,7 +193,7 @@ JOIN sap_systems s ON s.id = st.system_id
 MIN_BASELINE_HOURS = 12
 
 
-def _anomaly_series(connection, baseline_since, recent_since, system_id, landscape) -> list[dict]:
+def _anomaly_series(connection, baseline_since, recent_since, system_id, landscape, environment=None) -> list[dict]:
     """Per (system, metric): baseline median/MAD over hourly means, and the latest recent value.
 
     PostgreSQL computes everything in one statement (returns one row per series, whatever the fleet size). Other
@@ -207,6 +206,9 @@ def _anomaly_series(connection, baseline_since, recent_since, system_id, landsca
         if landscape:
             filters += " AND s.landscape = :landscape"
             params["landscape"] = landscape
+        if environment:
+            filters += " AND s.environment = :environment"
+            params["environment"] = environment
         connection.execute(text("SET LOCAL jit = off"))
         rows = connection.execute(text(ANOMALY_SQL.format(filters=filters)), params).mappings().all()
         return [{"system_id": r["system_id"], "sid": r["sid"], "name": r["name"], "landscape": r["landscape"],
@@ -220,8 +222,7 @@ def _anomaly_series(connection, baseline_since, recent_since, system_id, landsca
     ).order_by(metric_points.c.system_id, metric_points.c.metric, metric_points.c.ts)
     if system_id is not None:
         query = query.where(metric_points.c.system_id == system_id)
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
     grouped: dict = {}
     for row in connection.execution_options(yield_per=10000).execute(query):
         item = grouped.setdefault((row.system_id, row.metric), {"system_id": row.system_id, "sid": row.sid, "name": row.name,
@@ -246,7 +247,7 @@ def _anomaly_series(connection, baseline_since, recent_since, system_id, landsca
 
 
 def anomalies(hours: int = 24, system_id: int | None = None,
-              landscape: str | None = None) -> dict:
+              landscape: str | None = None, environment: str | None = None) -> dict:
     """Robust anomaly score of the latest value against the preceding 7 days.
 
     The baseline is the series of hourly means (at least 12 hours), so the cost and the result do not depend on how
@@ -255,7 +256,7 @@ def anomalies(hours: int = 24, system_id: int | None = None,
     recent_since = now - timedelta(hours=min(hours, 24))
     baseline_since = now - timedelta(days=7)
     with get_db() as connection:
-        series = _anomaly_series(connection, baseline_since, recent_since, system_id, landscape)
+        series = _anomaly_series(connection, baseline_since, recent_since, system_id, landscape, environment)
     results = []
     for item in series:
         center, latest = item["center"], item["latest"]
@@ -282,15 +283,14 @@ def anomalies(hours: int = 24, system_id: int | None = None,
 
 
 def correlations(hours: int = 24, system_id: int | None = None,
-                 landscape: str | None = None) -> dict:
+                 landscape: str | None = None, environment: str | None = None) -> dict:
     since = datetime.now(timezone.utc) - timedelta(hours=hours)
     query = select(incidents, sap_systems.c.sid, sap_systems.c.landscape).select_from(
         incidents.outerjoin(sap_systems, sap_systems.c.id == incidents.c.system_id)
     ).where(incidents.c.opened_at >= since).order_by(incidents.c.opened_at.desc())
     if system_id is not None:
         query = query.where(incidents.c.system_id == system_id)
-    if landscape:
-        query = query.where(sap_systems.c.landscape == landscape)
+    query = query.where(*system_scope(landscape, environment))
     with get_db() as connection:
         incident_rows = connection.execute(query.limit(500)).mappings().all()
         output = []

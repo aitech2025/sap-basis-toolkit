@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { api } from "../api";
+import { EnvBadge } from "../components/Environment";
 import { RequireRole } from "../components/session";
 import { Card, ErrorBanner, Pill, fmtDate, useAsync } from "../components/ui";
 import { ago } from "./Incidents";
@@ -40,7 +41,7 @@ export default function IncidentDetail() {
           <p><Link to="/incidents">Incidents</Link> · #{data.id}</p>
           <h1>{data.title}</h1>
           <p><Pill value={data.severity} /> <Pill value={data.status === "resolved" ? "resolved" : data.status} />
-            {data.system_id && <> · <Link to={`/systems/${data.system_id}`}>{data.sid}</Link> ({data.landscape})</>}
+            {data.system_id && <> · <Link to={`/systems/${data.system_id}`}>{data.sid}</Link> ({data.landscape}) <EnvBadge env={data.environment} full className="ml-1 align-middle" /></>}
             {data.in_maintenance && <> · <span className="tag">opened during maintenance</span></>}</p>
         </div>
         <RequireRole role="operator">
